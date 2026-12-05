@@ -535,10 +535,13 @@ Left/Right 在单列列表上不做任何事，从而留给文本字段使用。
 | `label` | 行标签；允许 markup。为空时，内置 id 会回退到 `launchLabel`、`editLabel`、对应的移动标签、`removeLabel` 和 `backLabel`。 |
 | `command` | 在项目文件夹中运行的 shell 命令。覆盖 `id`。 |
 
-命令在设置便携环境后，Windows 上通过 `cmd.exe /d /s /c`、其他平台通过
-`/bin/sh -c` 运行。命令中只展开花括号占位符：`{root}`、`{config}`、
-`{theme}`、`{log}`、`{claude}`、`{project}`、`{path}`。尖括号保持不变，
-因此 shell 重定向仍然有效。
+命令在导出配置里 `actionEnvironment` 映射的变量后，Windows 上通过
+`cmd.exe /d /s /c`、其他平台通过 `/bin/sh -c` 运行。默认映射设置
+`CLAUDE_CONFIG_DIR`、`TEMP`、`TMP` 和 `TMPDIR`；空映射会继承环境中原有的
+变量。只有值引用了 `{claudeConfigDir}` 或 `{tempDir}` 时才会创建对应的
+便携目录。命令中只展开花括号占位符：`{root}`、`{config}`、`{theme}`、
+`{log}`、`{claude}`、`{project}`、`{path}`。尖括号保持不变，因此 shell
+重定向仍然有效。
 
 ### 键绑定 <a id="key-bindings"></a>
 
@@ -641,6 +644,7 @@ Up/Down 移动选择，Enter 激活高亮行，除非你显式把这些键绑定
 | `configCreated` | `{config}` | 首次运行时写入了缺失的配置。 |
 | `configRepaired` | `{backup}` | 配置已自动修复。 |
 | `configRepairFailed` | `{error}` | 自动修复失败。 |
+| `configFileRemoved` | — | 发现已移除的 `configFile` 设置；跳过自动修复。 |
 | `configSaveBeforeLaunchFailed` | `{error}` | 启动 Claude 之前无法保存配置。 |
 | `configInspectFailed` | `{path}` `{error}` | 无法检查配置路径。 |
 | `configOpenFailed` | `{path}` | 无法打开配置文件。 |

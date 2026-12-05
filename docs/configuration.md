@@ -55,25 +55,67 @@ automatically: the menu is merged into the theme file, then removed from the
 config.
 
 The config file location can be changed with `--config PATH` or
-`CLAUDEX_CONFIG`; both also accept placeholders and environment variables. All
-launcher settings, including the data locations (`claudeConfigDir` and
-`tempDir`), are normal config fields.
-
-The config file can also be selected from the config itself, the same way
-`theme` selects the theme file: copy `claudex-config.json` to the new location
-yourself, then set `configFile` in the config you launch to that path. The
-launcher only follows the path; nothing is copied, moved, or deleted
-automatically, and the original file is left as it is (it can keep serving as
-the small bootstrap that points at the new file). Placeholders and environment
-variables are expanded, and a relative `configFile` starts at the launcher
-folder. If the target does not exist, the launcher creates a new default
-config there. Only the bootstrap's `configFile` field is read; its other
-fields are ignored. `configFile` switches only the config file: the theme,
-`data/`, `tmp/`, and the log still resolve from the launcher folder.
+`CLAUDEX_CONFIG`; both accept any path and filename, placeholders, environment
+variables, and wildcards. The default is `./claudex-config.json` next to the
+executable. A relative `--config` or `CLAUDEX_CONFIG` path starts at the
+current working directory; `--config=PATH` is accepted too. All launcher
+settings, including the data locations (`claudeConfigDir` and `tempDir`), are
+normal config fields.
 
 Existing `data/launcher.json` files and the old project-array format are not
 read or migrated automatically. Set the config path explicitly if you want to
 keep an existing file at another location.
+
+The old `configFile` redirect field was removed. A config that still contains a
+non-empty `configFile` is reported at startup and is not repaired
+automatically; start the launcher with `--config PATH` or `CLAUDEX_CONFIG`
+instead.
+
+### Application icon
+
+The icon can be selected at runtime, at build time, or both. The raw binary
+does not carry an icon on macOS or Linux; the platform package does:
+
+| Platform | Icon carrier | What the launcher can change at runtime |
+| --- | --- | --- |
+| Windows | The `.exe` PE resource | The console window/taskbar icon (`conhost`; Windows Terminal keeps its own tab icon) |
+| macOS | `.app/Contents/Resources/*.icns` | The bundle icon when the executable runs from a `.app`; a bare binary has no Finder icon |
+| Linux | A `.desktop` entry, AppDir, or AppImage | The `Icon=` of an installed desktop entry; the running terminal tab is controlled by the terminal |
+
+When the launcher runs from `ClaudeX.app`, the config, theme, `data/`, `tmp/`,
+and log defaults resolve next to the `.app`, not inside `Contents/MacOS`.
+`ClaudeX.app` uses a small wrapper at `Contents/MacOS/ClaudeX` that opens
+Terminal and runs the real binary at `Contents/MacOS/ClaudeX-bin`; double-click
+it from Finder to launch the TUI.
+
+Selection order is `--icon PATH`, then `CLAUDEX_ICON`, then the config
+`iconFile` field, then the packaged default. PNG is the universal source;
+Windows also accepts `.ico`, macOS accepts `.icns`, and Linux desktop entries
+accept `.png` or `.svg`. Runtime Windows conversion accepts PNGs up to
+256x256 (the ICO directory limit); macOS runtime conversion accepts square
+PNGs of 16, 32, 64, 128, 256, 512, or 1024 pixels. `-DCLAUDEX_ICON_FILE` can
+downscale larger images at build time. Placeholders, environment variables,
+`~`, and wildcards are supported like every other path.
+
+Two explicit commands cover the cases a running process cannot change:
+
+- `--install-icon [--icon PATH]` installs a persistent desktop artifact and
+  exits. Windows writes `ClaudeX.lnk` beside the executable with the custom
+  icon. macOS re-applies the bundle icon. Linux writes
+  `~/.local/share/applications/claudex.desktop` plus an icon under
+  `~/.local/share/icons/`.
+- `--brand --icon PATH --output PATH` writes a new branded artifact and exits:
+  a new `.exe` with rewritten icon resources on Windows, a new `.app` on
+  macOS, or an AppDir on Linux (plus an `.AppImage` when `appimagetool` is on
+  `PATH`). The running executable is never modified. Windows appends `.exe`
+  when the output has no extension, macOS appends `.app`, and Linux treats the
+  output as the AppDir directory.
+
+A Windows executable's file icon cannot be changed while it runs. Builds and
+packagers can choose the embedded icon with
+`-DCLAUDEX_ICON_FILE=path/to/square.png` (Node.js generates `.ico`/`.icns`/PNG)
+or set `-DCLAUDEX_WINDOWS_ICON=...`, `-DCLAUDEX_MACOS_ICON=...`, and
+`-DCLAUDEX_LINUX_ICON=...` directly.
 
 ### Defaults and startup repair
 
@@ -95,7 +137,7 @@ On every startup, before drawing the menu, the launcher:
   missing or blank `windows`/`posix` entries from the default object;
 - replaces empty `theme`, `claudePath`, `launchCommand`, `claudeConfigDir`, and
   `tempDir` values with the default values, so the saved config is explicit;
-  an empty `configFile` is kept because it means "keep the current file";
+  an empty `iconFile` is kept because it means "use the packaged icon";
   an empty `logFile` is kept because it disables logging, and an empty
   `claudeExclude: []` is kept because it means "exclude nothing";
 - replaces config keys whose JSON type is wrong with the default value;
@@ -123,9 +165,8 @@ disable logging.
 
 ```json
 {
-  "version": 1,
   "theme": "claudex-theme.json",
-  "configFile": "",
+  "iconFile": "",
   "claudePath": ["claude*"],
   "claudeExclude": ["ClaudeX*"],
   "launchCommand": {
@@ -134,6 +175,12 @@ disable logging.
   },
   "claudeConfigDir": "data",
   "tempDir": "data/tmp",
+  "actionEnvironment": {
+    "CLAUDE_CONFIG_DIR": "{claudeConfigDir}",
+    "TEMP": "{tempDir}",
+    "TMP": "{tempDir}",
+    "TMPDIR": "{tempDir}"
+  },
   "logFile": "claudex.log",
   "tabOnlySectionSwitch": false,
   "defaultProjectName": "",
@@ -160,12 +207,13 @@ be listed more than once.
 | Field | Meaning |
 | --- | --- |
 | `theme` | Theme JSON path. Missing or empty means `claudex-theme.json`. Supports placeholders and wildcards. |
-| `configFile` | Optional path of the config file to load instead of this one. Copy the file there yourself; the launcher only follows the path, like `theme`. Missing or empty keeps the current file. Relative paths start at the launcher folder. |
+| `iconFile` | Optional application icon. Empty uses the icon packaged with the launcher. PNG is universal; Windows also accepts `.ico`, macOS `.icns`, and Linux `.png`/`.svg`. Relative paths start at the launcher folder; `--icon` and `CLAUDEX_ICON` override it. |
 | `claudePath` | Where to find Claude. A string or an array of strings. Each entry may be a file, a directory, a wildcard path, or a bare name/pattern such as `claude*`. A directory entry means `<directory>/claude*`. Empty or missing uses the default `["claude*"]`: the launcher folder, then `PATH`. See [Claude executable detection](#claude-executable-detection). |
 | `claudeExclude` | User-written exclusions for Claude executable detection. A string or an array of strings. A pattern without a path separator (`/`, or `\` on Windows) that does not expand to an absolute path matches the candidate file name (or stem); otherwise it matches the expanded full path. Supports `*` and `?`; Windows is case-insensitive. Defaults to `["ClaudeX*"]`; an empty array excludes nothing. |
 | `launchCommand` | Shell command used to start Claude. A string applies to every platform; an object may provide `windows` and `posix` variants. Defaults to an object that sets `CLAUDE_CONFIG_DIR`, `TEMP`, `TMP`, and `TMPDIR` from the placeholders and runs `{claude}`. Placeholders: `{claude}`, `{claudeConfigDir}`, `{tempDir}`, and the path tokens below. Commands without `{claude}` run as-is and skip detection. Extra arguments go directly in the command, for example `"{claude} --model sonnet"`. |
 | `claudeConfigDir` | Portable Claude config/data folder. Defaults to `data`. Relative paths start at the launcher folder. |
 | `tempDir` | Portable temporary folder used by the default `launchCommand` for `TEMP`, `TMP`, and `TMPDIR`. Defaults to `data/tmp`. |
+| `actionEnvironment` | Environment variables exported to custom project actions. An object of `NAME: value`; values support `{claudeConfigDir}`, `{tempDir}`, and the path tokens. An empty object exports nothing. Defaults to the four variables shown above. `claudeConfigDir` and `tempDir` are created for a custom action only when a value references `{claudeConfigDir}` or `{tempDir}`. |
 | `logFile` | Launcher diagnostics log. Empty disables logging. |
 | `tabOnlySectionSwitch` | When `false` (default), Up/Down also move between main-screen sections at a list's first/last row. When `true`, only Tab/Shift+Tab switch sections. The order follows the `screens.main.blocks` layout. |
 | `defaultProjectName` | Prefilled into the optional project-name field when a project is added. Empty (the default) leaves the field blank. Only affects new projects, not edits; the value is trimmed like a typed name and may contain markup. |
@@ -194,9 +242,10 @@ than its own; it is also skipped when the theme has no `cwdList` block.
 
 ## Path templates and variables
 
-`theme`, `claudePath`, `claudeExclude` (path patterns), `claudeConfigDir`,
-`tempDir`, `logFile`, the theme's `pathPlaceholder`, project paths, and the
-`--config` / `CLAUDEX_CONFIG` paths support:
+`theme`, `iconFile`, `claudePath`, `claudeExclude` (path patterns),
+`claudeConfigDir`, `tempDir`, `actionEnvironment` values, `logFile`, the
+theme's `pathPlaceholder`, project paths, and the `--config` /
+`CLAUDEX_CONFIG` / `--icon` / `CLAUDEX_ICON` paths support:
 
 | Token | Value |
 | --- | --- |
@@ -332,5 +381,9 @@ With the default command, the Claude process receives:
 - `TEMP`, `TMP`, `TMPDIR` = `tempDir`
 - its working directory = the selected project folder
 
-Custom project actions configured in the theme still receive the portable
-environment from the launcher.
+Custom project actions configured in the theme receive the variables in the
+config's `actionEnvironment` map. The default map sets
+`CLAUDE_CONFIG_DIR`, `TEMP`, `TMP`, and `TMPDIR`; use an empty object to
+inherit the ambient environment, or add your own variable names and values.
+The launcher creates the portable directories only when a value references
+`{claudeConfigDir}` or `{tempDir}`.

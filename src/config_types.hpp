@@ -40,14 +40,18 @@ struct DefaultFocus {
 
 struct Settings {
     std::string themeFile;
-    // Optional path of another config file to load instead of this one. An
-    // empty value keeps the launcher on the file it was started with.
-    std::string configFile;
+    // Optional application icon. Empty keeps the icon embedded in the
+    // executable or shipped with the platform package.
+    std::string iconFile;
     std::vector<std::string> claudePath;
     std::vector<std::string> claudeExclude;
     LaunchCommand launchCommand;
     std::string claudeConfigDir;
     std::string tempDir;
+    // Environment variables exported to custom project action commands.
+    // Keys are variable names; values support {claudeConfigDir}, {tempDir},
+    // and the normal path tokens. An empty map exports nothing.
+    std::map<std::string, std::string> actionEnvironment;
     std::string logFile;
     bool tabOnlySectionSwitch = false;
     // Prefilled into the optional name field when a project is added.

@@ -77,37 +77,69 @@ bool preparePortableDirectories(const ConfigManager& config,
     return true;
 }
 
-// Custom project actions keep the old behavior: the launcher exports the
-// portable environment for them. Claude launches get it from launchCommand.
+// Custom project actions receive the variables listed in the config's
+// actionEnvironment map. Claude launches get their environment from
+// launchCommand instead. Portable directories are created only when a value
+// actually references them, so an action that uses neither does not touch the
+// launcher folder.
 bool preparePortableEnvironment(const ConfigManager& config,
                                 std::string& error) {
+    auto references = [&](const std::string& token) {
+        for (const auto& entry : config.settings.actionEnvironment) {
+            if (entry.second.find(token) != std::string::npos) {
+                return true;
+            }
+        }
+        return false;
+    };
+    const bool needsConfigDir = references("{claudeConfigDir}");
+    const bool needsTempDir = references("{tempDir}");
+
     fs::path configDir;
     fs::path tempDir;
-    if (!preparePortableDirectories(config, configDir, tempDir, error)) {
-        return false;
-    }
-
-    auto setEnvironment = [&](const char* name, const fs::path& value) {
-        std::string detail;
-        if (!setEnvUtf8(name, pathToUtf8(value), detail)) {
-            error = messageText(config.menuTheme, "environmentVariableFailed",
-                                {{"name", name}, {"error", detail}});
+    if (needsConfigDir) {
+        configDir = config.claudeConfigDir();
+        if (configDir.empty()) {
+            error = messageText(config.menuTheme, "pathPatternNoMatch",
+                                {{"value",
+                                  config.settings.claudeConfigDir}});
             return false;
         }
-        return true;
-    };
+        if (!ensureDirectory(configDir, error, config.menuTheme)) {
+            return false;
+        }
+    }
+    if (needsTempDir) {
+        tempDir = config.tempDir();
+        if (tempDir.empty()) {
+            error = messageText(config.menuTheme, "pathPatternNoMatch",
+                                {{"value", config.settings.tempDir}});
+            return false;
+        }
+        if (!ensureDirectory(tempDir, error, config.menuTheme)) {
+            return false;
+        }
+    }
 
-    if (!setEnvironment("CLAUDE_CONFIG_DIR", configDir)) {
-        return false;
-    }
-    if (!setEnvironment("TEMP", tempDir)) {
-        return false;
-    }
-    if (!setEnvironment("TMP", tempDir)) {
-        return false;
-    }
-    if (!setEnvironment("TMPDIR", tempDir)) {
-        return false;
+    for (const auto& entry : config.settings.actionEnvironment) {
+        if (entry.first.empty()) {
+            continue;
+        }
+        std::string value = entry.second;
+        if (needsConfigDir) {
+            replaceAll(value, "{claudeConfigDir}", pathToUtf8(configDir));
+        }
+        if (needsTempDir) {
+            replaceAll(value, "{tempDir}", pathToUtf8(tempDir));
+        }
+        value = config.expandPath(std::move(value));
+        std::string detail;
+        if (!setEnvUtf8(entry.first, value, detail)) {
+            error = messageText(config.menuTheme, "environmentVariableFailed",
+                                {{"name", entry.first},
+                                 {"error", detail}});
+            return false;
+        }
     }
     return true;
 }

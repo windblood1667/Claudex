@@ -95,6 +95,46 @@ TEST_CASE("launcher/preparePortableEnvironment exports the portable variables") 
     CHECK_EQ(getEnvUtf8("TMPDIR").value_or(""), expectedTemp);
 }
 
+TEST_CASE("launcher/preparePortableEnvironment uses configured variables") {
+    ScopedEnv custom("CLAUDEX_TEST_ACTION_ENV", "old");
+    Fixture fixture(
+        R"({"actionEnvironment": {"CLAUDEX_TEST_ACTION_ENV": "{tempDir}/custom"}})");
+
+    std::string error;
+    REQUIRE(preparePortableEnvironment(fixture.config, error));
+    CHECK_EQ(getEnvUtf8("CLAUDEX_TEST_ACTION_ENV").value_or(""),
+             pathToUtf8(fixture.config.tempDir()) + "/custom");
+}
+
+TEST_CASE("launcher/preparePortableEnvironment only creates referenced dirs") {
+    ScopedEnv custom("CLAUDEX_TEST_ONLY_TEMP", "old");
+    Fixture fixture(R"({
+        "claudeConfigDir": "cfg",
+        "tempDir": "tmp",
+        "actionEnvironment": {"CLAUDEX_TEST_ONLY_TEMP": "{tempDir}"}
+    })");
+
+    std::string error;
+    REQUIRE(preparePortableEnvironment(fixture.config, error));
+    CHECK(fs::is_directory(fixture.root.path() / "tmp"));
+    CHECK_FALSE(fs::exists(fixture.root.path() / "cfg"));
+}
+
+TEST_CASE("launcher/preparePortableEnvironment creates no dirs for literals") {
+    ScopedEnv custom("CLAUDEX_TEST_CONST", "old");
+    Fixture fixture(R"({
+        "claudeConfigDir": "cfg",
+        "tempDir": "tmp",
+        "actionEnvironment": {"CLAUDEX_TEST_CONST": "value"}
+    })");
+
+    std::string error;
+    REQUIRE(preparePortableEnvironment(fixture.config, error));
+    CHECK_FALSE(fs::exists(fixture.root.path() / "cfg"));
+    CHECK_FALSE(fs::exists(fixture.root.path() / "tmp"));
+    CHECK_EQ(getEnvUtf8("CLAUDEX_TEST_CONST").value_or(""), "value");
+}
+
 // --- Windows argument quoting ---------------------------------------------------------
 
 #ifdef _WIN32

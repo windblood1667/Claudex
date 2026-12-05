@@ -21,6 +21,19 @@
 #endif
 
 namespace claudex {
+namespace {
+
+// Keys from older config formats. They are dropped when the launcher next
+// writes the file; "configFile" is also reported at startup.
+void removeRetiredConfigKeys(json& document) {
+    if (!document.is_object()) {
+        return;
+    }
+    document.erase("version");
+    document.erase("configFile");
+}
+
+}  // namespace
 
 ConfigManager::ConfigManager(fs::path rootDir, fs::path configFile)
     : rootDir_(std::move(rootDir)),
@@ -42,6 +55,7 @@ void ConfigManager::load() {
     loadWarning_.clear();
     fileWasMissing_ = false;
     canRepair_ = false;
+    legacyConfigFileFound_ = false;
     configIssues_.clear();
     settings = defaultSettings_;
     claudePathConfigured_ = false;
@@ -112,6 +126,16 @@ void ConfigManager::load() {
         canRepair_ = true;
         loadSettings(document);
         loadTheme();
+        // The redirect setting was removed. Report it instead of following
+        // it, and do not auto-repair the file: a bootstrap config that only
+        // contains "configFile" would otherwise be overwritten with defaults
+        // and lose its pointer before the user can migrate.
+        if (document.contains("configFile") &&
+            document["configFile"].is_string() &&
+            !trim(document["configFile"].get<std::string>()).empty()) {
+            legacyConfigFileFound_ = true;
+            canRepair_ = false;
+        }
         if (document.contains("projects")) {
             if (document["projects"].is_array()) {
                 loadProjects(document["projects"]);
@@ -146,9 +170,9 @@ bool ConfigManager::save(std::string& error) {
 
     json document =
         userDocument_.is_object() ? userDocument_ : defaultDocument_;
-    document["version"] = defaultDocument_.at("version");
+    removeRetiredConfigKeys(document);
     document["theme"] = settings.themeFile;
-    document["configFile"] = settings.configFile;
+    document["iconFile"] = settings.iconFile;
     document["claudePath"] = settings.claudePath;
     document["claudeExclude"] = settings.claudeExclude;
     json launchCommand;
@@ -157,6 +181,11 @@ bool ConfigManager::save(std::string& error) {
     document["launchCommand"] = std::move(launchCommand);
     document["claudeConfigDir"] = settings.claudeConfigDir;
     document["tempDir"] = settings.tempDir;
+    json actionEnvironment = json::object();
+    for (const auto& entry : settings.actionEnvironment) {
+        actionEnvironment[entry.first] = entry.second;
+    }
+    document["actionEnvironment"] = std::move(actionEnvironment);
     document["logFile"] = settings.logFile;
     document["tabOnlySectionSwitch"] = settings.tabOnlySectionSwitch;
     document["defaultProjectName"] = settings.defaultProjectName;
@@ -199,6 +228,7 @@ bool ConfigManager::repair(std::string& error) {
 
     json repaired =
         mergeConfigDefaults(defaultDocument_, userDocument_);
+    removeRetiredConfigKeys(repaired);
     materializeConfigDefaults(repaired, defaultDocument_);
 
     std::string themeError;
@@ -299,6 +329,16 @@ fs::path ConfigManager::logFilePath() const {
         .path;
 }
 
+fs::path ConfigManager::iconFilePath() const {
+    const std::string value = trim(settings.iconFile);
+    if (value.empty()) {
+        return {};
+    }
+    return pathResolver_
+        .resolve(value, PathKind::File, MultiMatchPolicy::FirstSorted)
+        .path;
+}
+
 void ConfigManager::log(const std::string& level, const std::string& message) const {
     const fs::path path = logFilePath();
     if (path.empty() || pathsEqual(path, configFile_)) {
@@ -332,11 +372,10 @@ void ConfigManager::loadSettings(const json& document) {
             trim(value).empty() ? defaultSettings_.themeFile
                                 : std::move(value);
     }
-    if (document.contains("configFile") &&
-        document["configFile"].is_string()) {
-        // Empty means "keep this file"; keep the value as written so a
-        // relative target stays relative.
-        settings.configFile = document["configFile"].get<std::string>();
+    if (document.contains("iconFile") &&
+        document["iconFile"].is_string()) {
+        // Empty means "use the icon packaged with the launcher".
+        settings.iconFile = document["iconFile"].get<std::string>();
     }
     if (document.contains("claudePath")) {
         const json& value = document["claudePath"];
@@ -419,6 +458,12 @@ void ConfigManager::loadSettings(const json& document) {
         settings.tempDir = trim(value).empty()
                                ? defaultSettings_.tempDir
                                : std::move(value);
+    }
+    if (document.contains("actionEnvironment") &&
+        isStringMap(document["actionEnvironment"])) {
+        // An empty object is meaningful: export no action variables.
+        settings.actionEnvironment =
+            stringMapFromJson(document["actionEnvironment"]);
     }
     if (document.contains("logFile") &&
         document["logFile"].is_string()) {

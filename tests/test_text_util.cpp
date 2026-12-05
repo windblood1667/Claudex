@@ -107,3 +107,14 @@ TEST_CASE("text/quoteShellArgument escapes platform quotes") {
 #endif
     CHECK_EQ(quoteShellArgument("").size(), static_cast<std::size_t>(2));
 }
+
+TEST_CASE("text/collapses duplicate display slashes") {
+#ifdef _WIN32
+    CHECK_EQ(collapseDuplicateSlashes("C:/a//b"), "C:/a//b");
+#else
+    CHECK_EQ(collapseDuplicateSlashes("//Projects/my-project"),
+             "/Projects/my-project");
+    CHECK_EQ(collapseDuplicateSlashes("/a//b///c"), "/a/b/c");
+    CHECK_EQ(collapseDuplicateSlashes("/a/b"), "/a/b");
+#endif
+}

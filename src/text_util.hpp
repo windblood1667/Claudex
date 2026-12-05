@@ -22,4 +22,9 @@ bool containsWildcard(std::string_view value);
 bool wildcardMatch(std::string_view pattern, std::string_view value,
                    bool caseInsensitive);
 
+// Collapses repeated '/' in a display-only path hint (for example a theme
+// placeholder). Windows drive prefixes do not produce duplicates, so the
+// value is returned unchanged there.
+std::string collapseDuplicateSlashes(std::string value);
+
 }  // namespace claudex

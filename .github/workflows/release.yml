@@ -9,7 +9,7 @@ on:
       tag:
         description: 'Release tag (for example v1.1.0)'
         required: true
-        default: v1.6.0
+        default: v2.0.0
 
 permissions:
   contents: write
@@ -75,6 +75,14 @@ jobs:
         if: runner.os != 'Windows'
         run: file build/ClaudeX
 
+      - name: Verify macOS bundle
+        if: runner.os == 'macOS'
+        run: |
+          test -x build/ClaudeX.app/Contents/MacOS/ClaudeX
+          test -x build/ClaudeX.app/Contents/MacOS/ClaudeX-bin
+          test -f build/ClaudeX.app/Contents/Resources/ClaudeX.icns
+          plutil -lint build/ClaudeX.app/Contents/Info.plist
+
       - name: Package (Windows)
         if: matrix.package == 'windows'
         shell: pwsh
@@ -90,15 +98,72 @@ jobs:
         run: |
           mkdir -p out
           cp build/ClaudeX out/
+          if [ -f build/claudex-icon.png ]; then
+            cp build/claudex-icon.png out/
+          else
+            cp resources/claudex-icon.png out/
+          fi
           cp README.md LICENSE out/
           chmod +x out/ClaudeX
+          if [ "${{ runner.os }}" = "macOS" ] && [ -d build/ClaudeX.app ]; then
+            cp -R build/ClaudeX.app out/
+            chmod +x out/ClaudeX.app/Contents/MacOS/ClaudeX \
+              out/ClaudeX.app/Contents/MacOS/ClaudeX-bin
+            codesign --force --deep --sign - out/ClaudeX.app || true
+          fi
           tar -czf ${{ matrix.asset }} -C out .
+
+      - name: Build AppImage (Linux)
+        if: matrix.package == 'unix' && runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p AppDir/usr/bin AppDir/usr/share/icons/hicolor/256x256/apps
+          cp build/ClaudeX AppDir/usr/bin/ClaudeX
+          cp build/claudex-icon.png AppDir/ClaudeX.png
+          cp build/claudex-icon.png AppDir/.DirIcon
+          cp build/claudex-icon.png AppDir/usr/share/icons/hicolor/256x256/apps/ClaudeX.png
+          cat > AppDir/AppRun <<'EOF'
+          #!/bin/sh
+          set -e
+          here=$(dirname "$0")
+          exec "$here/usr/bin/ClaudeX" "$@"
+          EOF
+          chmod +x AppDir/AppRun
+          cat > AppDir/ClaudeX.desktop <<'EOF'
+          [Desktop Entry]
+          Type=Application
+          Name=ClaudeX
+          Exec=ClaudeX
+          Icon=ClaudeX
+          Terminal=true
+          Categories=Development;Utility;
+          EOF
+          tool_arch="${{ matrix.arch }}"
+          if [ "$tool_arch" = "arm64" ]; then tool_arch=aarch64; fi
+          if ! curl -fL -o appimagetool \
+            "https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-${tool_arch}.AppImage"; then
+            curl -fL -o appimagetool \
+              "https://github.com/AppImage/AppImageKit/releases/download/continuous/appimagetool-${tool_arch}.AppImage"
+          fi
+          chmod +x appimagetool
+          ARCH="$tool_arch" APPIMAGE_EXTRACT_AND_RUN=1 \
+            ./appimagetool AppDir \
+            "ClaudeX-${{ matrix.name }}.AppImage" --no-appstream
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.name }}
           path: ${{ matrix.asset }}
+          if-no-files-found: error
+
+      - name: Upload AppImage
+        if: matrix.package == 'unix' && runner.os == 'Linux'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.name }}-appimage
+          path: ClaudeX-${{ matrix.name }}.AppImage
           if-no-files-found: error
 
   release:

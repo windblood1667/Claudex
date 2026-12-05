@@ -53,8 +53,8 @@ TEST_CASE("manager/defaults match the embedded resources") {
 
     const Settings defaults = settingsFromDefault(embeddedDefaultConfig());
     CHECK_EQ(config.settings.themeFile, defaults.themeFile);
-    CHECK_EQ(config.settings.configFile, defaults.configFile);
-    CHECK(defaults.configFile.empty());
+    CHECK_EQ(config.settings.iconFile, defaults.iconFile);
+    CHECK(defaults.iconFile.empty());
     CHECK_EQ(config.settings.claudePath, defaults.claudePath);
     CHECK_EQ(config.settings.claudeExclude, defaults.claudeExclude);
     CHECK_EQ(config.settings.launchCommand.windows,
@@ -63,6 +63,12 @@ TEST_CASE("manager/defaults match the embedded resources") {
              defaults.launchCommand.posix);
     CHECK_EQ(config.settings.claudeConfigDir, defaults.claudeConfigDir);
     CHECK_EQ(config.settings.tempDir, defaults.tempDir);
+    CHECK_EQ(config.settings.actionEnvironment,
+             defaults.actionEnvironment);
+    REQUIRE(defaults.actionEnvironment.size() == 4);
+    CHECK_EQ(defaults.actionEnvironment.at("TEMP"), "{tempDir}");
+    CHECK_EQ(defaults.actionEnvironment.at("CLAUDE_CONFIG_DIR"),
+             "{claudeConfigDir}");
     CHECK_EQ(config.settings.logFile, defaults.logFile);
     CHECK_EQ(config.settings.defaultProjectName,
              defaults.defaultProjectName);
@@ -92,7 +98,9 @@ TEST_CASE("manager/save then load round-trips projects") {
     }
 
     const json document = readJson(configPath(root));
-    CHECK_EQ(document.at("version").get<int>(), 1);
+    CHECK_FALSE(document.contains("version"));
+    CHECK_FALSE(document.contains("configFile"));
+    CHECK_EQ(document.at("iconFile").get<std::string>(), "");
     REQUIRE(document.at("projects").size() == 2);
     CHECK_EQ(document.at("projects").at(0).at("path").get<std::string>(),
              "proj-a");
@@ -109,30 +117,60 @@ TEST_CASE("manager/save then load round-trips projects") {
     CHECK_EQ(reloaded.projects[1].path, "proj-b");
 }
 
-TEST_CASE("manager/configFile round-trips through save and load") {
+TEST_CASE("manager/legacy configFile is reported and not repaired") {
+    TempDir root;
+    json document = embeddedDefaultConfig();
+    document["configFile"] = "moved/claudex-config.json";
+    writeFile(configPath(root), document.dump(2));
+
+    ConfigManager config(root.path(), configPath(root));
+    config.load();
+    CHECK(config.legacyConfigFileFound());
+    CHECK_FALSE(config.canRepair());
+
+    std::string error;
+    REQUIRE(config.save(error));
+    const json saved = readJson(configPath(root));
+    CHECK_FALSE(saved.contains("configFile"));
+    CHECK_FALSE(saved.contains("version"));
+}
+
+TEST_CASE("manager/iconFile round-trips through save and load") {
     TempDir root;
     {
         ConfigManager config(root.path(), configPath(root));
         config.load();
-        CHECK(config.settings.configFile.empty());
-        config.settings.configFile = "moved/claudex-config.json";
+        CHECK(config.settings.iconFile.empty());
+        config.settings.iconFile = "art/custom.png";
         std::string error;
         REQUIRE(config.save(error));
         CHECK(error.empty());
     }
 
-    CHECK_EQ(readJson(configPath(root)).at("configFile").get<std::string>(),
-             "moved/claudex-config.json");
+    CHECK_EQ(readJson(configPath(root)).at("iconFile").get<std::string>(),
+             "art/custom.png");
 
     ConfigManager reloaded(root.path(), configPath(root));
     reloaded.load();
-    CHECK_EQ(reloaded.settings.configFile, "moved/claudex-config.json");
+    CHECK_EQ(reloaded.settings.iconFile, "art/custom.png");
 }
 
-TEST_CASE("manager/a missing configFile is repaired to empty") {
+TEST_CASE("manager/iconFilePath resolves against the launcher folder") {
+    TempDir root;
+    ConfigManager config(root.path(), configPath(root));
+    config.load();
+
+    CHECK(config.iconFilePath().empty());
+
+    config.settings.iconFile = "{root}/art/custom.png";
+    CHECK(pathsEqual(config.iconFilePath(),
+                     root.path() / "art" / "custom.png"));
+}
+
+TEST_CASE("manager/a missing iconFile is repaired to empty") {
     TempDir root;
     json document = embeddedDefaultConfig();
-    document.erase("configFile");
+    document.erase("iconFile");
     writeFile(configPath(root), document.dump(2));
 
     ConfigManager config(root.path(), configPath(root));
@@ -140,8 +178,86 @@ TEST_CASE("manager/a missing configFile is repaired to empty") {
     CHECK_FALSE(config.configIssues().empty());
     std::string error;
     REQUIRE(config.repair(error));
-    CHECK_EQ(readJson(configPath(root)).at("configFile").get<std::string>(),
+    CHECK_EQ(readJson(configPath(root)).at("iconFile").get<std::string>(),
              "");
+}
+
+TEST_CASE("manager/actionEnvironment round-trips custom keys") {
+    TempDir root;
+    {
+        ConfigManager config(root.path(), configPath(root));
+        config.load();
+        config.settings.actionEnvironment = {
+            {"FOO", "{tempDir}/custom"}, {"BAR", "{root}/bar"}};
+        std::string error;
+        REQUIRE(config.save(error));
+        CHECK(error.empty());
+    }
+
+    const json saved = readJson(configPath(root));
+    REQUIRE(saved.contains("actionEnvironment"));
+    CHECK_EQ(saved.at("actionEnvironment").size(), 2u);
+    CHECK_EQ(saved.at("actionEnvironment").at("FOO").get<std::string>(),
+             "{tempDir}/custom");
+    CHECK_FALSE(saved.at("actionEnvironment").contains("TEMP"));
+
+    ConfigManager reloaded(root.path(), configPath(root));
+    reloaded.load();
+    REQUIRE(reloaded.settings.actionEnvironment.size() == 2);
+    CHECK_EQ(reloaded.settings.actionEnvironment.at("BAR"), "{root}/bar");
+}
+
+TEST_CASE("manager/an empty actionEnvironment is kept") {
+    TempDir root;
+    {
+        ConfigManager config(root.path(), configPath(root));
+        config.load();
+        config.settings.actionEnvironment.clear();
+        std::string error;
+        REQUIRE(config.save(error));
+    }
+
+    const json saved = readJson(configPath(root));
+    REQUIRE(saved.contains("actionEnvironment"));
+    CHECK(saved.at("actionEnvironment").is_object());
+    CHECK(saved.at("actionEnvironment").empty());
+
+    ConfigManager reloaded(root.path(), configPath(root));
+    reloaded.load();
+    CHECK(reloaded.settings.actionEnvironment.empty());
+}
+
+TEST_CASE("manager/a wrong-typed actionEnvironment is repaired") {
+    TempDir root;
+    json document = embeddedDefaultConfig();
+    document["actionEnvironment"] = "bad";
+    writeFile(configPath(root), document.dump(2));
+
+    ConfigManager config(root.path(), configPath(root));
+    config.load();
+    CHECK_FALSE(config.configIssues().empty());
+    std::string error;
+    REQUIRE(config.repair(error));
+    CHECK_EQ(readJson(configPath(root)).at("actionEnvironment").size(),
+             embeddedDefaultConfig().at("actionEnvironment").size());
+}
+
+TEST_CASE("manager/actionEnvironment keeps a user subset through repair") {
+    TempDir root;
+    json document = embeddedDefaultConfig();
+    document["actionEnvironment"] = {{"ONLY", "{tempDir}"}};
+    document.erase("iconFile");
+    writeFile(configPath(root), document.dump(2));
+
+    ConfigManager config(root.path(), configPath(root));
+    config.load();
+    CHECK_FALSE(config.configIssues().empty());
+    std::string error;
+    REQUIRE(config.repair(error));
+    const json saved = readJson(configPath(root));
+    REQUIRE(saved.at("actionEnvironment").size() == 1u);
+    CHECK_EQ(saved.at("actionEnvironment").at("ONLY").get<std::string>(),
+             "{tempDir}");
 }
 
 TEST_CASE("manager/save creates a nested config file and its folder") {
@@ -156,7 +272,10 @@ TEST_CASE("manager/save creates a nested config file and its folder") {
     REQUIRE(config.save(error));
     CHECK(error.empty());
     CHECK(fs::exists(nested));
-    CHECK_EQ(readJson(nested).at("configFile").get<std::string>(), "");
+    const json saved = readJson(nested);
+    CHECK_FALSE(saved.contains("configFile"));
+    CHECK_FALSE(saved.contains("version"));
+    CHECK_EQ(saved.at("iconFile").get<std::string>(), "");
 }
 
 TEST_CASE("manager/save writes through a temporary file") {

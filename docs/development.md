@@ -29,6 +29,38 @@ On MinGW, the executable is linked statically and can be copied along with a
 `bin/` folder, `claudex-config.json`, `claudex-theme.json`, and `data/` as a
 self-contained launcher.
 
+## Application icon assets
+
+The default Windows `.ico`, macOS `.icns`, and Linux PNG are committed under
+`resources/`. To rebuild all of them from one square PNG:
+
+```bash
+node tools/generate-icon.js path/to/icon.png --out resources
+```
+
+`--out` may point at another directory. A build can also select the source
+directly:
+
+```bash
+cmake -S . -B build -DCLAUDEX_ICON_FILE=path/to/icon.png
+```
+
+CMake runs the generator (Node.js required) and uses the generated assets for
+the Windows PE resource, the macOS `.app` bundle, and the Linux package.
+Per-platform overrides are `CLAUDEX_WINDOWS_ICON`, `CLAUDEX_MACOS_ICON`, and
+`CLAUDEX_LINUX_ICON`. Without these options the committed assets are used and
+Node is not required.
+
+Releases also build `ClaudeX.app` on macOS and an AppImage on Linux. The
+macOS bundle uses `resources/macos-app-run.sh` as `Contents/MacOS/ClaudeX`; it
+opens Terminal and runs the real binary at `Contents/MacOS/ClaudeX-bin`, and
+`LSUIElement` keeps the wrapper out of the Dock. The `--brand` command produces
+the same artifacts from an installed binary:
+
+```bash
+ClaudeX --brand --icon path/to/icon.png --output MyLauncher
+```
+
 ## Project layout
 
 ```text
@@ -39,8 +71,11 @@ src/                    launcher code, built as two static libraries
   path_resolver.*       {root}/{drive}/~ expansion, wildcards, launchCommand paths
   config_types.hpp      Settings, Project, MenuTheme, ScreenTheme, ...
   config_json.*         theme/config parsing, merging, default repair
-  config_bootstrap.*    config path selection through configFile
   config_manager.*      loading, startup repair, theme writing, logging
+  icon_container.*      PNG/ICO/ICNS containers, desktop entries, plist helpers
+  app_icon.*            runtime icon application and --brand per platform
+  exe_icon_patch_windows.cpp
+                        Windows PE icon-resource rewriting for --brand
   claude_finder.*       Claude executable detection and claudeExclude
   default_focus.*       configured startup focus and section item matching
   focus_order.*         authored focus order and section navigation

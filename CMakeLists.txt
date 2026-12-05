@@ -8,7 +8,7 @@ if(MSVC)
         "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 endif()
 
-project(ClaudeX VERSION 1.6.0 LANGUAGES CXX)
+project(ClaudeX VERSION 2.0.0 LANGUAGES CXX)
 
 set(CLAUDEX_AUTHOR "Wind_Blood")
 
@@ -23,6 +23,63 @@ endif()
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
+
+# --- Icon assets -------------------------------------------------------------
+
+set(CLAUDEX_ICON_FILE ""
+    CACHE FILEPATH "Square PNG master used to generate .ico/.icns/PNG icons")
+set(CLAUDEX_WINDOWS_ICON
+    "${CMAKE_CURRENT_SOURCE_DIR}/resources/claudex.ico"
+    CACHE FILEPATH "Windows .ico embedded in ClaudeX.exe")
+set(CLAUDEX_MACOS_ICON
+    "${CMAKE_CURRENT_SOURCE_DIR}/resources/claudex.icns"
+    CACHE FILEPATH "macOS .icns used by ClaudeX.app")
+set(CLAUDEX_LINUX_ICON
+    "${CMAKE_CURRENT_SOURCE_DIR}/resources/claudex-icon.png"
+    CACHE FILEPATH "PNG shipped next to the Linux binary")
+set(CLAUDEX_ICON_OUTPUT_DIR "${CMAKE_CURRENT_BINARY_DIR}/generated/icons")
+
+if(CLAUDEX_ICON_FILE)
+    if(NOT EXISTS "${CLAUDEX_ICON_FILE}")
+        message(FATAL_ERROR
+            "CLAUDEX_ICON_FILE does not exist: ${CLAUDEX_ICON_FILE}")
+    endif()
+    find_program(CLAUDEX_NODE_EXECUTABLE NAMES node)
+    if(NOT CLAUDEX_NODE_EXECUTABLE)
+        message(FATAL_ERROR
+            "CLAUDEX_ICON_FILE needs Node.js to generate icon assets")
+    endif()
+    message(STATUS "Generating icon assets from ${CLAUDEX_ICON_FILE}")
+    execute_process(
+        COMMAND "${CLAUDEX_NODE_EXECUTABLE}"
+                "${CMAKE_CURRENT_SOURCE_DIR}/tools/generate-icon.js"
+                "${CLAUDEX_ICON_FILE}"
+                --out "${CLAUDEX_ICON_OUTPUT_DIR}"
+        RESULT_VARIABLE CLAUDEX_ICON_RESULT
+        OUTPUT_VARIABLE CLAUDEX_ICON_STDOUT
+        ERROR_VARIABLE CLAUDEX_ICON_STDERR)
+    if(NOT CLAUDEX_ICON_RESULT EQUAL 0)
+        message(FATAL_ERROR
+            "Icon generation failed:\n${CLAUDEX_ICON_STDOUT}\n"
+            "${CLAUDEX_ICON_STDERR}")
+    endif()
+    set(CLAUDEX_WINDOWS_ICON "${CLAUDEX_ICON_OUTPUT_DIR}/claudex.ico")
+    set(CLAUDEX_MACOS_ICON "${CLAUDEX_ICON_OUTPUT_DIR}/claudex.icns")
+    set(CLAUDEX_LINUX_ICON "${CLAUDEX_ICON_OUTPUT_DIR}/claudex-icon.png")
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+        "${CLAUDEX_ICON_FILE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tools/generate-icon.js")
+endif()
+
+if(WIN32 AND NOT EXISTS "${CLAUDEX_WINDOWS_ICON}")
+    message(FATAL_ERROR "Missing Windows icon: ${CLAUDEX_WINDOWS_ICON}")
+endif()
+if(APPLE AND NOT EXISTS "${CLAUDEX_MACOS_ICON}")
+    message(FATAL_ERROR "Missing macOS icon: ${CLAUDEX_MACOS_ICON}")
+endif()
+if(UNIX AND NOT APPLE AND NOT EXISTS "${CLAUDEX_LINUX_ICON}")
+    message(FATAL_ERROR "Missing Linux icon: ${CLAUDEX_LINUX_ICON}")
+endif()
 
 if(NOT EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/third_party/ftxui/CMakeLists.txt")
     message(FATAL_ERROR "Missing third_party/ftxui. Restore the bundled dependency.")
@@ -127,15 +184,20 @@ add_library(claudex_core STATIC
     src/path_resolver.cpp
     src/config_types.cpp
     src/config_json.cpp
-    src/config_bootstrap.cpp
     src/config_manager.cpp
+    src/icon_container.cpp
     src/claude_finder.cpp
     src/cwd_project.cpp
     src/default_focus.cpp
     src/focus_order.cpp
     src/recent_list.cpp
     src/launcher.cpp
+    src/app_icon.cpp
 )
+if(WIN32)
+    target_sources(claudex_core PRIVATE src/exe_icon_patch_windows.cpp)
+    target_link_libraries(claudex_core PUBLIC user32 shell32 ole32 uuid)
+endif()
 target_include_directories(claudex_core
     PUBLIC
         "${CMAKE_CURRENT_SOURCE_DIR}/src"
@@ -162,7 +224,7 @@ claudex_apply_warnings(claudex_ui)
 add_executable(ClaudeX main.cpp)
 
 if(WIN32)
-    set(CLAUDEX_ICON_PATH "${CMAKE_CURRENT_SOURCE_DIR}/resources/claudex.ico")
+    file(TO_CMAKE_PATH "${CLAUDEX_WINDOWS_ICON}" CLAUDEX_ICON_PATH)
     set(CLAUDEX_ICON_RC "${CMAKE_CURRENT_BINARY_DIR}/generated/claudex.rc")
     set(CLAUDEX_VERSION_COMMA
         "${PROJECT_VERSION_MAJOR},${PROJECT_VERSION_MINOR},${PROJECT_VERSION_PATCH},0")
@@ -178,6 +240,45 @@ endif()
 target_link_libraries(ClaudeX PRIVATE claudex_ui)
 claudex_apply_warnings(ClaudeX)
 claudex_link_static(ClaudeX)
+
+if(APPLE)
+    set(CLAUDEX_INFO_PLIST
+        "${CMAKE_CURRENT_BINARY_DIR}/generated/Info.plist")
+    configure_file(
+        "${CMAKE_CURRENT_SOURCE_DIR}/resources/Info.plist.in"
+        "${CLAUDEX_INFO_PLIST}"
+        @ONLY)
+    add_custom_command(TARGET ClaudeX POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E make_directory
+            "$<TARGET_FILE_DIR:ClaudeX>/ClaudeX.app/Contents/MacOS"
+            "$<TARGET_FILE_DIR:ClaudeX>/ClaudeX.app/Contents/Resources"
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            "$<TARGET_FILE:ClaudeX>"
+            "$<TARGET_FILE_DIR:ClaudeX>/ClaudeX.app/Contents/MacOS/ClaudeX-bin"
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            "${CMAKE_CURRENT_SOURCE_DIR}/resources/macos-app-run.sh"
+            "$<TARGET_FILE_DIR:ClaudeX>/ClaudeX.app/Contents/MacOS/ClaudeX"
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            "${CLAUDEX_INFO_PLIST}"
+            "$<TARGET_FILE_DIR:ClaudeX>/ClaudeX.app/Contents/Info.plist"
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            "${CLAUDEX_MACOS_ICON}"
+            "$<TARGET_FILE_DIR:ClaudeX>/ClaudeX.app/Contents/Resources/ClaudeX.icns"
+        COMMAND /bin/chmod 755
+            "$<TARGET_FILE_DIR:ClaudeX>/ClaudeX.app/Contents/MacOS/ClaudeX"
+            "$<TARGET_FILE_DIR:ClaudeX>/ClaudeX.app/Contents/MacOS/ClaudeX-bin"
+        COMMENT "Assembling ClaudeX.app"
+        VERBATIM)
+endif()
+
+if(UNIX AND NOT APPLE)
+    add_custom_command(TARGET ClaudeX POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            "${CLAUDEX_LINUX_ICON}"
+            "$<TARGET_FILE_DIR:ClaudeX>/claudex-icon.png"
+        COMMENT "Copying the Linux icon"
+        VERBATIM)
+endif()
 
 # --- Tests -------------------------------------------------------------------
 

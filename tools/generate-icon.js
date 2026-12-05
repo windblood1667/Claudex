@@ -1,7 +1,7 @@
 #!/usr/bin/env node
-// Regenerates the ClaudeX icon assets from the master sprite (icon111.png).
+// Regenerates the ClaudeX icon assets from a square master PNG.
 //
-// Usage: node tools/generate-icon.js [source.png] [--preview]
+// Usage: node tools/generate-icon.js [source.png] [--out DIR] [--preview]
 //
 // The source must be a square, 8-bit, non-interlaced PNG with an alpha
 // channel (color type 6, or color type 2 without transparency). Sizes below
@@ -15,8 +15,17 @@ const zlib = require('zlib');
 
 const ROOT = path.resolve(__dirname, '..');
 const RESOURCES = path.join(ROOT, 'resources');
-const DEFAULT_SOURCE = path.join(ROOT, 'icon111.png');
+const DEFAULT_SOURCE = path.join(RESOURCES, 'claudex-icon.png');
 const ICO_SIZES = [16, 24, 32, 48, 64, 128, 256];
+const ICNS_SIZES = [32, 64, 128, 256, 512, 1024];
+const ICNS_TYPES = {
+  32: 'ic11',
+  64: 'ic12',
+  128: 'ic07',
+  256: 'ic08',
+  512: 'ic09',
+  1024: 'ic10',
+};
 
 // ---------------------------------------------------------------------------
 // PNG decoder (8-bit RGB/RGBA, no interlacing).
@@ -105,7 +114,22 @@ function decodePng(file) {
 // ---------------------------------------------------------------------------
 // Master sprite.
 // ---------------------------------------------------------------------------
-const sourceArg = process.argv.slice(2).find((arg) => !arg.startsWith('--'));
+const cliArgs = process.argv.slice(2);
+let sourceArg = null;
+let outputDir = RESOURCES;
+for (let i = 0; i < cliArgs.length; ++i) {
+  const arg = cliArgs[i];
+  if (arg === '--out') {
+    if (i + 1 >= cliArgs.length) {
+      throw new Error('--out needs a directory');
+    }
+    outputDir = path.resolve(cliArgs[++i]);
+  } else if (arg.startsWith('--out=')) {
+    outputDir = path.resolve(arg.slice('--out='.length));
+  } else if (!arg.startsWith('--')) {
+    sourceArg = arg;
+  }
+}
 const sourcePath = sourceArg ? path.resolve(sourceArg) : DEFAULT_SOURCE;
 const decoded = decodePng(sourcePath);
 const { width: SIZE, height } = decoded;
@@ -330,6 +354,32 @@ function encodeIco(sizes) {
   return Buffer.concat([header, entries, ...images.map((image) => image.png)]);
 }
 
+// ICNS stores PNG payloads in typed entries. The type code decides which
+// size macOS reads, so every entry must keep its matching code.
+function encodeIcns(sizes) {
+  const images = sizes.map((size) => {
+    const type = ICNS_TYPES[size];
+    if (!type) {
+      throw new Error(`unsupported ICNS size ${size}`);
+    }
+    return { type, png: encodePng(size) };
+  });
+
+  const header = Buffer.alloc(8);
+  header.write('icns', 0, 'ascii');
+  let total = 8 + images.reduce((sum, image) => sum + 8 + image.png.length, 0);
+  header.writeUInt32BE(total, 4);
+
+  const entries = [];
+  for (const image of images) {
+    const entryHeader = Buffer.alloc(8);
+    entryHeader.write(image.type, 0, 'ascii');
+    entryHeader.writeUInt32BE(8 + image.png.length, 4);
+    entries.push(entryHeader, image.png);
+  }
+  return Buffer.concat([header, ...entries]);
+}
+
 function encodeSvg() {
   const runs = [];
   for (let y = 0; y < SIZE; ++y) {
@@ -362,18 +412,23 @@ function encodeSvg() {
   ].join('\n');
 }
 
-fs.mkdirSync(RESOURCES, { recursive: true });
-fs.writeFileSync(path.join(RESOURCES, 'claudex-icon.svg'), encodeSvg());
-fs.writeFileSync(path.join(RESOURCES, 'claudex-icon.png'), encodePng(256));
+fs.mkdirSync(outputDir, { recursive: true });
+fs.writeFileSync(path.join(outputDir, 'claudex-icon.svg'), encodeSvg());
+fs.writeFileSync(path.join(outputDir, 'claudex-icon.png'), encodePng(256));
 fs.writeFileSync(
-  path.join(RESOURCES, 'claudex.ico'),
+  path.join(outputDir, 'claudex.ico'),
   encodeIco(ICO_SIZES)
+);
+fs.writeFileSync(
+  path.join(outputDir, 'claudex.icns'),
+  encodeIcns(ICNS_SIZES)
 );
 
 console.log(`Read ${path.relative(ROOT, sourcePath)} (${SIZE}x${SIZE})`);
-console.log('Wrote resources/claudex-icon.svg');
-console.log('Wrote resources/claudex-icon.png (256x256)');
-console.log(`Wrote resources/claudex.ico (${ICO_SIZES.join(', ')})`);
+console.log(`Wrote ${path.relative(ROOT, path.join(outputDir, 'claudex-icon.svg'))}`);
+console.log(`Wrote ${path.relative(ROOT, path.join(outputDir, 'claudex-icon.png'))} (256x256)`);
+console.log(`Wrote ${path.relative(ROOT, path.join(outputDir, 'claudex.ico'))} (${ICO_SIZES.join(', ')})`);
+console.log(`Wrote ${path.relative(ROOT, path.join(outputDir, 'claudex.icns'))} (${ICNS_SIZES.join(', ')})`);
 
 // Optional QA previews of the downscaled sizes.
 if (process.argv.includes('--preview')) {

@@ -220,6 +220,12 @@ TEST_CASE("config/settingsFromDefault reads the embedded defaults") {
     REQUIRE(document.is_object());
     const Settings settings = settingsFromDefault(document);
     CHECK_EQ(settings.themeFile, document.at("theme").get<std::string>());
+    CHECK_EQ(settings.iconFile, document.at("iconFile").get<std::string>());
+    CHECK(settings.iconFile.empty());
+    REQUIRE(settings.actionEnvironment.size() == 4);
+    CHECK_EQ(settings.actionEnvironment.at("TEMP"), "{tempDir}");
+    CHECK_EQ(settings.actionEnvironment.at("CLAUDE_CONFIG_DIR"),
+             "{claudeConfigDir}");
     CHECK_FALSE(settings.claudePath.empty());
     CHECK_FALSE(settings.launchCommand.windows.empty());
     CHECK_FALSE(settings.launchCommand.posix.empty());
@@ -612,6 +618,29 @@ TEST_CASE("config/collectConfigIssues special-cases flexible keys") {
     };
     CHECK(has("claudePath: wrong type (expected string or string array)"));
     CHECK(has("launchCommand: wrong type (expected string or platform object)"));
+}
+
+TEST_CASE("config/actionEnvironment is a user-authored map") {
+    const json defaults = embeddedDefaultConfig();
+    json user = defaults;
+    user["actionEnvironment"] = {{"ONLY", "x"}};
+
+    std::vector<std::string> issues;
+    collectConfigIssues(defaults, user, "", issues);
+    CHECK(issues.empty());
+
+    json merged = mergeConfigDefaults(defaults, user);
+    REQUIRE(merged.at("actionEnvironment").size() == 1u);
+    CHECK_EQ(merged.at("actionEnvironment").at("ONLY").get<std::string>(),
+             "x");
+
+    user["actionEnvironment"] = {{"ONLY", 1}};
+    issues.clear();
+    collectConfigIssues(defaults, user, "", issues);
+    CHECK_FALSE(issues.empty());
+    merged = mergeConfigDefaults(defaults, user);
+    CHECK_EQ(merged.at("actionEnvironment").size(),
+             defaults.at("actionEnvironment").size());
 }
 
 TEST_CASE("config/collectConfigIssues ignores non-object inputs") {

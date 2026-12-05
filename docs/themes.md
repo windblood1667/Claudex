@@ -571,10 +571,13 @@ instead:
 | `command` | Shell command run in the project folder. Overrides `id`. |
 
 Commands run through `cmd.exe /d /s /c` on Windows and `/bin/sh -c`
-elsewhere, after the portable environment is set. Only brace placeholders are
-expanded in commands: `{root}`, `{config}`, `{theme}`, `{log}`, `{claude}`,
-`{project}`, `{path}`. Angle brackets are left alone so shell redirection
-still works.
+elsewhere, after the variables in the config's `actionEnvironment` map are
+exported. The default map sets `CLAUDE_CONFIG_DIR`, `TEMP`, `TMP`, and
+`TMPDIR`; an empty map inherits the ambient environment. The portable
+directories are created only when a value references `{claudeConfigDir}` or
+`{tempDir}`. Only brace placeholders are expanded in commands: `{root}`,
+`{config}`, `{theme}`, `{log}`, `{claude}`, `{project}`, `{path}`. Angle
+brackets are left alone so shell redirection still works.
 
 ### Key bindings
 
@@ -685,6 +688,7 @@ Config:
 | `configCreated` | `{config}` | A missing config was written on first run. |
 | `configRepaired` | `{backup}` | The config was repaired automatically. |
 | `configRepairFailed` | `{error}` | Automatic repair failed. |
+| `configFileRemoved` | — | A removed `configFile` setting was found; automatic repair is skipped. |
 | `configSaveBeforeLaunchFailed` | `{error}` | The config could not be saved before launching Claude. |
 | `configInspectFailed` | `{path}` `{error}` | The config path could not be inspected. |
 | `configOpenFailed` | `{path}` | The config file could not be opened. |

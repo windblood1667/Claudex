@@ -29,6 +29,35 @@ cmake --build build -j 8
 `claudex-config.json`、`claudex-theme.json` 和 `data/` 一起复制，作为自包含
 启动器使用。
 
+## 应用图标资源
+
+默认的 Windows `.ico`、macOS `.icns` 和 Linux PNG 已提交在 `resources/` 下。
+要从一个方形 PNG 重新生成全部资源：
+
+```bash
+node tools/generate-icon.js path/to/icon.png --out resources
+```
+
+`--out` 可以指向其他目录。构建时也可以直接指定源文件：
+
+```bash
+cmake -S . -B build -DCLAUDEX_ICON_FILE=path/to/icon.png
+```
+
+CMake 会运行生成器（需要 Node.js），并把生成结果用于 Windows PE 资源、
+macOS `.app` 和 Linux 发布包。分平台覆盖变量为 `CLAUDEX_WINDOWS_ICON`、
+`CLAUDEX_MACOS_ICON` 和 `CLAUDEX_LINUX_ICON`。不设置这些选项时使用已提交的
+资源，构建不需要 Node.js。
+
+发布流水线还会在 macOS 构建 `ClaudeX.app`，在 Linux 构建 AppImage。
+macOS bundle 用 `resources/macos-app-run.sh` 作为 `Contents/MacOS/ClaudeX`，
+负责打开终端并运行 `Contents/MacOS/ClaudeX-bin`；`LSUIElement` 让 wrapper
+不出现在 Dock。`--brand` 可以从已安装的二进制生成同样的成品：
+
+```bash
+ClaudeX --brand --icon path/to/icon.png --output MyLauncher
+```
+
 ## 项目结构
 
 ```text
@@ -39,8 +68,11 @@ src/                    launcher code, built as two static libraries
   path_resolver.*       {root}/{drive}/~ expansion, wildcards, launchCommand paths
   config_types.hpp      Settings, Project, MenuTheme, ScreenTheme, ...
   config_json.*         theme/config parsing, merging, default repair
-  config_bootstrap.*    config path selection through configFile
   config_manager.*      loading, startup repair, theme writing, logging
+  icon_container.*      PNG/ICO/ICNS 容器、桌面条目、plist 辅助
+  app_icon.*            各平台运行时图标应用与 --brand
+  exe_icon_patch_windows.cpp
+                        Windows PE 图标资源改写（--brand）
   claude_finder.*       Claude executable detection and claudeExclude
   default_focus.*       configured startup focus and section item matching
   focus_order.*         authored focus order and section navigation

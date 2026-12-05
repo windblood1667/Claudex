@@ -127,17 +127,27 @@ FTXUI has no built-in event for; the launcher uses it to insert a line break.
 ## Command line
 
 ```text
-ClaudeX [--config PATH] [--where-claude]
+ClaudeX [--config PATH] [--icon PATH] [--where-claude]
+ClaudeX --install-icon [--icon PATH]
+ClaudeX --brand --icon PATH --output PATH
 ```
 
 `CLAUDEX_CONFIG` can also be set to an alternate config file. The selected
 config is `--config`, else `CLAUDEX_CONFIG`, else the default
-`./claudex-config.json`. The theme defaults to `./claudex-theme.json` beside
-the executable. Both the `--config` value and `CLAUDEX_CONFIG` support
-placeholders, environment variables, and wildcards; a relative config path is
-resolved from the current working directory. Whatever file is selected, a
-non-empty `configFile` field in it selects the file actually loaded, exactly
-like `theme` selects the theme file.
+`./claudex-config.json`. Any path and filename is accepted; the theme defaults
+to `./claudex-theme.json` beside the executable. Both the `--config` value and
+`CLAUDEX_CONFIG` support placeholders, environment variables, and wildcards;
+a relative config path is resolved from the current working directory.
+`--config=PATH` is accepted too.
+
+`--icon PATH` (or `CLAUDEX_ICON`, or the config `iconFile` field) selects the
+application icon; CLI beats the environment, which beats the config. PNG works
+everywhere; Windows also accepts `.ico`, macOS `.icns`, and Linux `.png`/`.svg`.
+`--install-icon` writes a shortcut/desktop entry for the icon and exits.
+`--brand` writes a new `.exe`, `.app`, or AppDir (plus an AppImage when
+`appimagetool` is available) and exits. See
+[Application icon](configuration.md#application-icon).
+
 `--where-claude` prints the resolved Claude executable and exits without
 starting the UI, which is useful for checking `claudePath` and
 `claudeExclude`; it honors exclusion patterns. `--help` prints the options and

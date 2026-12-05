@@ -2,6 +2,7 @@
 
 #include "config_types.hpp"
 
+#include <map>
 #include <string>
 #include <vector>
 
@@ -28,6 +29,11 @@ const json& embeddedDefaultTheme();
 // command for Windows and POSIX. Blank values keep the current value.
 bool updateLaunchCommand(const json& value, LaunchCommand& command);
 Settings settingsFromDefault(const json& document);
+
+// True when |value| is an object whose values are all strings. An empty
+// object is valid.
+bool isStringMap(const json& value);
+std::map<std::string, std::string> stringMapFromJson(const json& value);
 
 std::vector<std::string> stringListField(
     const json& object, const char* key,

@@ -1,6 +1,7 @@
+#include "app_icon.hpp"
 #include "claude_finder.hpp"
-#include "config_bootstrap.hpp"
 #include "config_json.hpp"
+#include "icon_container.hpp"
 #include "config_manager.hpp"
 #include "cwd_project.hpp"
 #include "default_focus.hpp"
@@ -47,10 +48,29 @@ int _dowildcard = 0;
 #endif
 
 int main(int argc, char** argv) {
-    const fs::path executableDir = executableDirectory(
+    fs::path executableFile =
+        executablePath(argc > 0 ? argv[0] : nullptr);
+    {
+        std::error_code ec;
+        fs::path absolute = fs::absolute(executableFile, ec);
+        if (!ec) {
+            executableFile = std::move(absolute);
+        }
+    }
+    fs::path executableDir = executableDirectory(
         argc > 0 ? argv[0] : nullptr);
+    {
+        // A .app bundle is the icon carrier; keep config, theme, data, and the
+        // log next to the bundle instead of inside Contents/MacOS.
+        fs::path bundleResources;
+        if (macBundleResourcesDir(executableFile, bundleResources)) {
+            executableDir = bundleResources.parent_path()
+                                .parent_path()
+                                .parent_path();
+        }
+    }
     const PathResolver pathResolver(executableDir);
-    auto resolveConfigPath = [&](const std::string& raw) {
+    auto resolveCliPath = [&](const std::string& raw) {
         std::error_code ec;
         fs::path cwd = fs::current_path(ec);
         if (ec) {
@@ -70,27 +90,81 @@ int main(int argc, char** argv) {
     };
 
     fs::path explicitConfigFile;
+    std::string cliIcon;
+    fs::path cliOutput;
     bool whereClaude = false;
+    bool installIconAction = false;
+    bool brandAction = false;
+
+    std::string environmentIcon;
+    if (auto value = getEnvUtf8("CLAUDEX_ICON"); value && !value->empty()) {
+        environmentIcon = *value;
+    }
     if (auto environmentConfig = getEnvUtf8("CLAUDEX_CONFIG");
         environmentConfig && !environmentConfig->empty()) {
-        explicitConfigFile = resolveConfigPath(*environmentConfig);
+        explicitConfigFile = resolveCliPath(*environmentConfig);
     }
+
+    auto missingValue = [&](const std::string& option) {
+        std::cerr << "Missing value after " << option << ".\n";
+        return 2;
+    };
+    auto optionValue = [](const std::string& argument,
+                          const std::string& prefix)
+        -> std::optional<std::string> {
+        if (argument.rfind(prefix, 0) == 0) {
+            return argument.substr(prefix.size());
+        }
+        return std::nullopt;
+    };
 
     for (int i = 1; i < argc; ++i) {
         const std::string argument = argv[i];
         if (argument == "--config" || argument == "-c") {
             if (i + 1 >= argc) {
-                std::cerr << "Missing value after " << argument << ".\n";
-                return 2;
+                return missingValue(argument);
             }
-            explicitConfigFile = resolveConfigPath(argv[++i]);
+            explicitConfigFile = resolveCliPath(argv[++i]);
+        } else if (auto value = optionValue(argument, "--config=")) {
+            if (value->empty()) {
+                return missingValue("--config");
+            }
+            explicitConfigFile = resolveCliPath(*value);
+        } else if (argument == "--icon") {
+            if (i + 1 >= argc) {
+                return missingValue(argument);
+            }
+            cliIcon = argv[++i];
+        } else if (auto value = optionValue(argument, "--icon=")) {
+            if (value->empty()) {
+                return missingValue("--icon");
+            }
+            cliIcon = *value;
+        } else if (argument == "--output") {
+            if (i + 1 >= argc) {
+                return missingValue(argument);
+            }
+            cliOutput = resolveCliPath(argv[++i]);
+        } else if (auto value = optionValue(argument, "--output=")) {
+            if (value->empty()) {
+                return missingValue("--output");
+            }
+            cliOutput = resolveCliPath(*value);
+        } else if (argument == "--install-icon") {
+            installIconAction = true;
+        } else if (argument == "--brand") {
+            brandAction = true;
         } else if (argument == "--where-claude") {
             whereClaude = true;
         } else if (argument == "--help" || argument == "-h") {
             std::cout
                 << "ClaudeX - portable Claude Code launcher\n\n"
                 << "Usage: " << (argc > 0 ? argv[0] : "ClaudeX")
-                << " [--config PATH] [--where-claude]\n\n"
+                << " [--config PATH] [--icon PATH] [--where-claude]\n"
+                << "       " << (argc > 0 ? argv[0] : "ClaudeX")
+                << " --install-icon [--icon PATH]\n"
+                << "       " << (argc > 0 ? argv[0] : "ClaudeX")
+                << " --brand --icon PATH --output PATH\n\n"
                 << "Controls (defaults; rebind in claudex-theme.json):\n"
                 << "  Up/Down     move inside a section; at its edge, switch "
                    "sections\n"
@@ -106,14 +180,23 @@ int main(int argc, char** argv) {
                    "right click opens the project menu\n\n"
                 << "Options:\n"
                 << "  --config PATH   Use an alternate config file.\n"
+                << "  --icon PATH     Use an alternate icon (.png, .ico, "
+                   ".icns, or .svg).\n"
+                << "  --install-icon  Install a desktop shortcut/entry for "
+                   "the icon and exit.\n"
+                << "  --brand         Write a new branded executable, app "
+                   "bundle, or AppDir and exit.\n"
+                << "  --output PATH   Output path for --brand.\n"
                 << "  --where-claude  Print the resolved Claude executable "
                    "and exit.\n\n"
                 << "The default config is ./claudex-config.json and the "
                    "default theme is ./claudex-theme.json next to the "
-                   "executable.\n"
+                   "executable. Any path and filename can be selected with "
+                   "--config or CLAUDEX_CONFIG.\n"
                 << "Missing or invalid config and theme keys are repaired "
                    "automatically at startup.\n"
-                << "CLAUDEX_CONFIG may also specify a config path.\n";
+                << "CLAUDEX_CONFIG and CLAUDEX_ICON may also specify paths. "
+                   "--option=value is accepted.\n";
             return 0;
         } else {
             std::cerr << "Unknown argument: " << argument
@@ -125,9 +208,6 @@ int main(int argc, char** argv) {
     fs::path configFile = explicitConfigFile.empty()
                               ? executableDir / kDefaultConfigFile
                               : explicitConfigFile;
-    const ConfigBootstrapResult bootstrap =
-        bootstrapConfigPath(executableDir, configFile, pathResolver);
-    configFile = bootstrap.configFile;
     if (configFile.is_relative()) {
         std::error_code ec;
         fs::path absolute = fs::absolute(configFile, ec);
@@ -149,11 +229,54 @@ int main(int argc, char** argv) {
                                std::to_string(config.configIssues().size()) +
                                " key issue(s)");
     }
-    if (!bootstrap.messageKey.empty()) {
-        const std::string text = messageText(
-            config.menuTheme, bootstrap.messageKey.c_str(),
-            {{"config", bootstrap.messageConfig}});
-        config.log("WARN", "bootstrap: " + text);
+    if (config.legacyConfigFileFound()) {
+        config.log("WARN",
+                   "config: \"configFile\" is no longer supported");
+    }
+
+    auto selectedIconPath = [&]() -> fs::path {
+        if (!trim(cliIcon).empty()) {
+            return resolveCliPath(trim(cliIcon));
+        }
+        if (!trim(environmentIcon).empty()) {
+            return resolveCliPath(trim(environmentIcon));
+        }
+        return config.iconFilePath();
+    };
+
+    if (installIconAction || brandAction) {
+        if (installIconAction && brandAction) {
+            std::cerr << "Use either --install-icon or --brand, not both.\n";
+            return 2;
+        }
+        const fs::path iconPath = selectedIconPath();
+        if (brandAction) {
+            if (cliOutput.empty()) {
+                std::cerr << "--brand needs --output PATH.\n";
+                return 2;
+            }
+            if (iconPath.empty()) {
+                std::cerr << "--brand needs --icon PATH, CLAUDEX_ICON, or "
+                             "the iconFile setting.\n";
+                return 2;
+            }
+            const IconApplyResult result =
+                brandApplication(executableFile, iconPath, cliOutput);
+            if (result.ok) {
+                std::cout << result.message << "\n";
+                return 0;
+            }
+            std::cerr << result.message << "\n";
+            return 1;
+        }
+
+        const IconApplyResult result = installIcon(executableFile, iconPath);
+        if (result.ok) {
+            std::cout << result.message << "\n";
+            return 0;
+        }
+        std::cerr << result.message << "\n";
+        return 1;
     }
 
     if (whereClaude) {
@@ -486,8 +609,8 @@ int main(int argc, char** argv) {
     const bool recentFrame =
         recentListBlock ? jsonBoolField(*recentListBlock, "frame", false)
                         : false;
-    std::string quickInputPlaceholder =
-        config.expandPath(config.menuTheme.quickInputPlaceholder);
+    std::string quickInputPlaceholder = collapseDuplicateSlashes(
+        config.expandPath(config.menuTheme.quickInputPlaceholder));
 
     const int actionHeight =
         actionListBlock ? jsonIntFieldResolved(*actionListBlock, "height", 0,
@@ -555,8 +678,8 @@ int main(int argc, char** argv) {
     };
 
     auto updatePathPlaceholder = [&]() {
-        pathInputPlaceholder =
-            config.expandPath(config.menuTheme.pathPlaceholder);
+        pathInputPlaceholder = collapseDuplicateSlashes(
+            config.expandPath(config.menuTheme.pathPlaceholder));
         projectNamePlaceholder =
             config.expandPath(config.menuTheme.projectNamePlaceholder);
     };
@@ -2233,11 +2356,9 @@ int main(int argc, char** argv) {
         return false;
     });
 
-    bool configJustCreated = false;
     if (config.fileWasMissing()) {
         std::string error;
         if (config.save(error)) {
-            configJustCreated = true;
             setStatus(
                 messageText(config.menuTheme, "configCreated",
                             {{"config", pathToUtf8(config.configFile())}}),
@@ -2264,18 +2385,22 @@ int main(int argc, char** argv) {
                                   {{"error", repairError}}),
                       true);
         }
+    } else if (config.legacyConfigFileFound()) {
+        setStatus(messageText(config.menuTheme, "configFileRemoved"), true);
     } else if (config.loadHadError()) {
         setStatus(config.loadWarning(), true);
     }
 
-    if (!bootstrap.messageKey.empty() && !configJustCreated) {
-        const std::string text = messageText(
-            config.menuTheme, bootstrap.messageKey.c_str(),
-            {{"config", bootstrap.messageConfig}});
-        if (!statusMessage.empty()) {
-            statusMessage += " ";
+    {
+        const fs::path iconPath = selectedIconPath();
+        if (!iconPath.empty()) {
+            const IconApplyResult iconResult =
+                applyStartupIcon(executableFile, iconPath);
+            if (!iconResult.message.empty()) {
+                config.log(iconResult.ok ? "INFO" : "WARN",
+                           "icon: " + iconResult.message);
+            }
         }
-        statusMessage += text;
     }
 
     if (!config.themeStatus().empty()) {

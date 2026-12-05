@@ -223,10 +223,35 @@ bool updateLaunchCommand(const json& value, LaunchCommand& command) {
     return any;
 }
 
+bool isStringMap(const json& value) {
+    if (!value.is_object()) {
+        return false;
+    }
+    for (auto item = value.begin(); item != value.end(); ++item) {
+        if (!item.value().is_string()) {
+            return false;
+        }
+    }
+    return true;
+}
+
+std::map<std::string, std::string> stringMapFromJson(const json& value) {
+    std::map<std::string, std::string> result;
+    if (!value.is_object()) {
+        return result;
+    }
+    for (auto item = value.begin(); item != value.end(); ++item) {
+        if (item.value().is_string()) {
+            result[item.key()] = item.value().get<std::string>();
+        }
+    }
+    return result;
+}
+
 Settings settingsFromDefault(const json& document) {
     Settings settings;
     settings.themeFile = document.at("theme").get<std::string>();
-    settings.configFile = document.at("configFile").get<std::string>();
+    settings.iconFile = document.at("iconFile").get<std::string>();
     // The embedded default uses an array, but a string is accepted too so the
     // default file stays easy to edit by hand.
     const json& claudePath = document.at("claudePath");
@@ -253,6 +278,8 @@ Settings settingsFromDefault(const json& document) {
     settings.claudeConfigDir =
         document.at("claudeConfigDir").get<std::string>();
     settings.tempDir = document.at("tempDir").get<std::string>();
+    settings.actionEnvironment =
+        stringMapFromJson(document.at("actionEnvironment"));
     settings.logFile = document.at("logFile").get<std::string>();
     settings.tabOnlySectionSwitch =
         document.at("tabOnlySectionSwitch").get<bool>();
@@ -590,6 +617,23 @@ void collectConfigIssues(const json& defaults, const json& user,
             }
             continue;
         }
+        // actionEnvironment is a user-authored map: an empty or reduced map
+        // is valid, so missing default keys are not issues. Only the value
+        // types are checked.
+        if (prefix.empty() && item.key() == "actionEnvironment") {
+            if (!userValue.is_object()) {
+                issues.push_back(path + ": wrong type (expected object)");
+            } else {
+                for (auto entry = userValue.begin();
+                     entry != userValue.end(); ++entry) {
+                    if (!entry.value().is_string()) {
+                        issues.push_back(path + "." + entry.key() +
+                                         ": wrong type (expected string)");
+                    }
+                }
+            }
+            continue;
+        }
         if (defaultValue.is_object()) {
             if (!userValue.is_object()) {
                 issues.push_back(path + ": wrong type (expected object)");
@@ -621,6 +665,15 @@ json mergeConfigDefaults(const json& defaults, const json& user) {
         }
 
         json& userValue = merged[key];
+        // Keep a valid user map exactly as written: an empty object or a
+        // subset of the default keys is intentional, not a missing key.
+        if (key == "actionEnvironment") {
+            if (isStringMap(userValue)) {
+                continue;
+            }
+            userValue = defaultValue;
+            continue;
+        }
         if (key == "launchCommand") {
             if (userValue.is_string()) {
                 continue;

@@ -45,20 +45,56 @@ bin/
 `menu` 对象的旧版配置会自动迁移：先合并到主题文件，再从配置中移除。
 
 配置文件位置可以通过 `--config PATH` 或 `CLAUDEX_CONFIG` 更改；两者都接受
-占位符和环境变量。所有启动器设置（包括数据位置 `claudeConfigDir` 和
+任意路径和文件名、占位符、环境变量和通配符。默认值是可执行文件旁的
+`./claudex-config.json`。相对路径从当前工作目录解析，也支持
+`--config=PATH` 形式。所有启动器设置（包括数据位置 `claudeConfigDir` 和
 `tempDir`）都是普通配置字段。
-
-配置文件也可以在配置里选择，方式和 `theme` 选择主题文件一样：自己把
-`claudex-config.json` 复制到新位置，再把启动时所用的配置里的 `configFile`
-设为该路径。启动器只按路径加载，不会自动复制、移动或删除任何文件；原文件
-保持不动（可以继续作为指向新文件的小引导）。占位符和环境变量会展开，相对的
-`configFile` 从启动器文件夹开始解析。目标不存在时，启动器会在那里创建一份
-新的默认配置。引导文件只读取 `configFile` 字段，其他字段会被忽略。
-`configFile` 只切换配置文件：主题、`data/`、`tmp/` 和日志仍从启动器文件夹
-解析。
 
 已有的 `data/launcher.json` 文件和旧的项目数组格式不会被读取或自动迁移。
 如果想把已有文件保留在其他位置，请显式设置配置路径。
+
+旧的 `configFile` 跳转字段已移除。仍包含非空 `configFile` 的配置会在启动时
+提示，并且不会自动修复；请改用 `--config PATH` 或 `CLAUDEX_CONFIG` 启动。
+
+### 应用图标
+
+图标可以在运行时、构建时或两者同时指定。macOS/Linux 的裸二进制本身不带
+图标，图标由平台成品承载：
+
+| 平台 | 图标载体 | 启动器运行时能改什么 |
+| --- | --- | --- |
+| Windows | `.exe` 的 PE 资源 | 控制台窗口/任务栏图标（`conhost`；Windows Terminal 会保留自己的标签图标） |
+| macOS | `.app/Contents/Resources/*.icns` | 从 `.app` 启动时的 bundle 图标；裸二进制没有 Finder 图标 |
+| Linux | `.desktop`、AppDir 或 AppImage | 已安装桌面条目的 `Icon=`；运行中的终端标签由终端控制 |
+
+从 `ClaudeX.app` 启动时，配置、主题、`data/`、`tmp/` 和日志的默认位置在
+`.app` 旁边，而不是 `Contents/MacOS` 里面。`ClaudeX.app` 通过
+`Contents/MacOS/ClaudeX` 的小 wrapper 打开终端，再运行
+`Contents/MacOS/ClaudeX-bin`；在 Finder 里双击即可启动 TUI。
+
+选择顺序是 `--icon PATH` → `CLAUDEX_ICON` → 配置字段 `iconFile` → 内置默认。
+PNG 是通用源；Windows 另接受 `.ico`，macOS 另接受 `.icns`，Linux 桌面条目
+接受 `.png` 或 `.svg`。Windows 运行时转换接受最大 256x256 的 PNG（ICO 目录
+限制）；macOS 运行时转换接受 16、32、64、128、256、512 或 1024 像素的方形
+PNG。`-DCLAUDEX_ICON_FILE` 可以在构建时缩小更大的图片。占位符、环境变量、
+`~` 和通配符与其他路径一致。
+
+运行中的进程无法改的两种情况用显式命令处理：
+
+- `--install-icon [--icon PATH]` 安装持久的桌面成品后退出。Windows 在 exe
+  旁写入带图标的 `ClaudeX.lnk`；macOS 重新应用 bundle 图标；Linux 写入
+  `~/.local/share/applications/claudex.desktop` 和
+  `~/.local/share/icons/` 下的图标。
+- `--brand --icon PATH --output PATH` 生成新的品牌化成品后退出：Windows 生成
+  改写图标资源的新 `.exe`，macOS 生成新 `.app`，Linux 生成 AppDir（`PATH` 中
+  有 `appimagetool` 时再生成 `.AppImage`）。正在运行的 exe 不会被原地修改。
+  Windows 在输出没有扩展名时补 `.exe`，macOS 补 `.app`，Linux 把输出当作
+  AppDir 目录。
+
+Windows exe 的文件图标无法在运行时修改。构建者和打包者可以用
+`-DCLAUDEX_ICON_FILE=path/to/square.png`（由 Node.js 生成
+`.ico`/`.icns`/PNG），或直接设置 `-DCLAUDEX_WINDOWS_ICON=...`、
+`-DCLAUDEX_MACOS_ICON=...` 和 `-DCLAUDEX_LINUX_ICON=...`。
 
 ### 默认值与启动修复
 
@@ -77,9 +113,9 @@ bin/
 - 接受字符串形式的 `launchCommand` 作为两个平台的简写，并用默认对象补齐
   缺失或为空的 `windows`/`posix` 条目；
 - 用默认值替换为空的 `theme`、`claudePath`、`launchCommand`、
-  `claudeConfigDir` 和 `tempDir`，使保存的配置明确完整；空的 `configFile`
-  会保留，因为它表示“不切换”，空的 `logFile` 会保留，因为它会禁用日志，
-  空的 `claudeExclude: []` 也会保留，因为它表示“不排除任何内容”；
+  `claudeConfigDir` 和 `tempDir`，使保存的配置明确完整；空的 `iconFile`
+  会保留，因为它表示“使用打包图标”，空的 `logFile` 会保留，因为它会禁用
+  日志，空的 `claudeExclude: []` 也会保留，因为它表示“不排除任何内容”；
 - 用默认值替换 JSON 类型错误的配置键；
 - 保留所有有效的用户值和其他额外的用户键；
 - 在修复配置之前写入 `claudex-config.json.before-fix` 备份。
@@ -100,9 +136,8 @@ bin/
 
 ```json
 {
-  "version": 1,
   "theme": "claudex-theme.json",
-  "configFile": "",
+  "iconFile": "",
   "claudePath": ["claude*"],
   "claudeExclude": ["ClaudeX*"],
   "launchCommand": {
@@ -111,6 +146,12 @@ bin/
   },
   "claudeConfigDir": "data",
   "tempDir": "data/tmp",
+  "actionEnvironment": {
+    "CLAUDE_CONFIG_DIR": "{claudeConfigDir}",
+    "TEMP": "{tempDir}",
+    "TMP": "{tempDir}",
+    "TMPDIR": "{tempDir}"
+  },
   "logFile": "claudex.log",
   "tabOnlySectionSwitch": false,
   "defaultProjectName": "",
@@ -136,12 +177,13 @@ bin/
 | 字段 | 含义 |
 | --- | --- |
 | `theme` | 主题 JSON 路径。缺失或为空表示 `claudex-theme.json`。支持占位符和通配符。 |
-| `configFile` | 要加载的配置文件的可选路径（替代当前文件）。请自己把文件复制过去；启动器只按路径加载，和 `theme` 一样。缺失或为空表示保持当前文件。相对路径从启动器文件夹开始。 |
+| `iconFile` | 可选的应用图标。为空时使用随启动器打包的图标。PNG 通用；Windows 另接受 `.ico`，macOS 另接受 `.icns`，Linux 接受 `.png`/`.svg`。相对路径从启动器文件夹开始；`--icon` 和 `CLAUDEX_ICON` 会覆盖它。 |
 | `claudePath` | 在哪里查找 Claude。可以是字符串或字符串数组。每个条目可以是文件、目录、通配符路径，或 `claude*` 这样的裸名称/模式。目录条目等价于 `<directory>/claude*`。为空或缺失时使用默认值 `["claude*"]`：先查启动器文件夹，再查 `PATH`。参见 [Claude 可执行文件检测](#claude-executable-detection)。 |
 | `claudeExclude` | 用户编写的 Claude 可执行文件检测排除项。可以是字符串或字符串数组。不含路径分隔符（`/`，Windows 上为 `\`）且不会展开为绝对路径的模式会匹配候选文件名（或主文件名）；否则匹配展开后的完整路径。支持 `*` 和 `?`；Windows 上不区分大小写。默认值为 `["ClaudeX*"]`；空数组表示不排除任何内容。 |
 | `launchCommand` | 用于启动 Claude 的 shell 命令。字符串会应用于所有平台；对象可以提供 `windows` 和 `posix` 变体。默认对象使用占位符设置 `CLAUDE_CONFIG_DIR`、`TEMP`、`TMP` 和 `TMPDIR`，然后运行 `{claude}`。占位符：`{claude}`、`{claudeConfigDir}`、`{tempDir}` 以及下面的路径标记。不含 `{claude}` 的命令会按原样运行并跳过检测。额外参数可以直接写在命令中，例如 `"{claude} --model sonnet"`。 |
 | `claudeConfigDir` | 便携 Claude 配置/数据文件夹。默认为 `data`。相对路径从启动器文件夹开始。 |
 | `tempDir` | 默认 `launchCommand` 用作 `TEMP`、`TMP` 和 `TMPDIR` 的便携临时文件夹。默认为 `data/tmp`。 |
+| `actionEnvironment` | 导出给自定义项目动作的环境变量。一个 `名称: 值` 对象；值支持 `{claudeConfigDir}`、`{tempDir}` 和路径标记。空对象表示不导出任何变量。默认值为上面的四个变量。只有值引用了 `{claudeConfigDir}` 或 `{tempDir}` 时，才会为自定义动作创建对应目录。 |
 | `logFile` | 启动器诊断日志。为空则禁用日志。 |
 | `tabOnlySectionSwitch` | 为 `false`（默认）时，Up/Down 也会在列表首行/末行处切换主界面区域。为 `true` 时，只有 Tab/Shift+Tab 切换区域。顺序遵循 `screens.main.blocks` 布局。 |
 | `defaultProjectName` | 添加项目时预填到可选名称输入框的默认名字。为空（默认）则保持输入框空白。只影响新增项目，不影响编辑；与手动输入的名字一样会去掉首尾空白，允许 markup。 |
@@ -169,9 +211,10 @@ cwd 区域仅在启动器从自身目录以外的文件夹启动时可用；主�
 
 ## 路径模板与变量 <a id="path-templates-and-variables"></a>
 
-`theme`、`claudePath`、`claudeExclude`（路径模式）、`claudeConfigDir`、
-`tempDir`、`logFile`、主题的 `pathPlaceholder`、项目路径，以及 `--config` /
-`CLAUDEX_CONFIG` 路径都支持：
+`theme`、`iconFile`、`claudePath`、`claudeExclude`（路径模式）、
+`claudeConfigDir`、`tempDir`、`actionEnvironment` 的值、`logFile`、主题的
+`pathPlaceholder`、项目路径，以及 `--config` / `CLAUDEX_CONFIG` / `--icon` /
+`CLAUDEX_ICON` 路径都支持：
 
 | 标记 | 值 |
 | --- | --- |
@@ -291,4 +334,7 @@ cwd 区域仅在启动器从自身目录以外的文件夹启动时可用；主�
 - `TEMP`、`TMP`、`TMPDIR` = `tempDir`
 - 工作目录 = 所选项目文件夹
 
-主题中配置的自定义项目动作仍会从启动器获得便携环境。
+主题中配置的自定义项目动作会获得配置里 `actionEnvironment` 映射中的变量。
+默认映射设置 `CLAUDE_CONFIG_DIR`、`TEMP`、`TMP` 和 `TMPDIR`；设为空对象
+可继承环境中原有的变量，也可以自行添加变量名和值。只有值引用了
+`{claudeConfigDir}` 或 `{tempDir}` 时，启动器才会创建对应的便携目录。

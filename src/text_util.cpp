@@ -139,4 +139,29 @@ std::string quoteShellArgument(const std::string& value) {
 #endif
 }
 
+std::string collapseDuplicateSlashes(std::string value) {
+#ifdef _WIN32
+    // Windows drive prefixes are "F:" and UNC paths use backslashes, so a
+    // forward-slash duplicate does not come from {drive}. Leave the value
+    // alone rather than touching a possible UNC path.
+    return value;
+#else
+    std::string result;
+    result.reserve(value.size());
+    bool previousSlash = false;
+    for (char character : value) {
+        if (character == '/') {
+            if (!previousSlash) {
+                result.push_back(character);
+            }
+            previousSlash = true;
+        } else {
+            result.push_back(character);
+            previousSlash = false;
+        }
+    }
+    return result;
+#endif
+}
+
 }  // namespace claudex

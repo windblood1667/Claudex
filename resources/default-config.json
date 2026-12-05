@@ -1,7 +1,6 @@
 {
-  "version": 1,
   "theme": "claudex-theme.json",
-  "configFile": "",
+  "iconFile": "",
   "claudePath": ["claude*"],
   "claudeExclude": ["ClaudeX*"],
   "launchCommand": {
@@ -10,6 +9,12 @@
   },
   "claudeConfigDir": "data",
   "tempDir": "data/tmp",
+  "actionEnvironment": {
+    "CLAUDE_CONFIG_DIR": "{claudeConfigDir}",
+    "TEMP": "{tempDir}",
+    "TMP": "{tempDir}",
+    "TMPDIR": "{tempDir}"
+  },
   "logFile": "claudex.log",
   "tabOnlySectionSwitch": false,
   "defaultProjectName": "",

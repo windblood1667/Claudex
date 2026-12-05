@@ -111,14 +111,24 @@ Up/Down 在列表首行/末行离开列表；`Tab` 和 `Shift+Tab` 仍会切换�
 ## 命令行
 
 ```text
-ClaudeX [--config PATH] [--where-claude]
+ClaudeX [--config PATH] [--icon PATH] [--where-claude]
+ClaudeX --install-icon [--icon PATH]
+ClaudeX --brand --icon PATH --output PATH
 ```
 
 也可以把 `CLAUDEX_CONFIG` 设置为备用配置文件。选中的配置依次是
-`--config`、`CLAUDEX_CONFIG`，最后是默认的 `./claudex-config.json`；主题
-默认是旁边的 `./claudex-theme.json`。`--config` 的值和 `CLAUDEX_CONFIG`
-都支持占位符、环境变量和通配符；相对配置路径从当前工作目录解析。无论选中
-哪个文件，只要其中的 `configFile` 非空，就会像 `theme` 选择主题文件一样
-加载它指向的文件。`--where-claude` 会打印解析出的 Claude 可执行
-文件并退出，不启动界面，可用于检查 `claudePath` 和 `claudeExclude`；它会
-遵循排除模式。`--help` 会打印选项和默认键绑定。
+`--config`、`CLAUDEX_CONFIG`，最后是默认的 `./claudex-config.json`；接受
+任意路径和文件名，主题默认是旁边的 `./claudex-theme.json`。`--config` 的值
+和 `CLAUDEX_CONFIG` 都支持占位符、环境变量和通配符；相对配置路径从当前
+工作目录解析，也支持 `--config=PATH`。
+
+`--icon PATH`（或 `CLAUDEX_ICON`，或配置字段 `iconFile`）选择应用图标；
+优先级是 CLI > 环境变量 > 配置。PNG 在所有平台可用；Windows 另接受 `.ico`，
+macOS 另接受 `.icns`，Linux 接受 `.png`/`.svg`。`--install-icon` 写入快捷
+方式/桌面条目后退出。`--brand` 生成新的 `.exe`、`.app` 或 AppDir（`PATH`
+中有 `appimagetool` 时再生成 AppImage）后退出。参见
+[应用图标](configuration.md#应用图标)。
+
+`--where-claude` 会打印解析出的 Claude 可执行文件并退出，不启动界面，可用于
+检查 `claudePath` 和 `claudeExclude`；它会遵循排除模式。`--help` 会打印
+选项和默认键绑定。

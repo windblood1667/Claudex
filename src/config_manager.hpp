@@ -53,6 +53,9 @@ public:
     const std::string& loadWarning() const { return loadWarning_; }
     bool fileWasMissing() const { return fileWasMissing_; }
     bool canRepair() const { return canRepair_; }
+    // A removed "configFile" setting was found. The launcher reports it and
+    // skips automatic repair so the pointer file is not overwritten.
+    bool legacyConfigFileFound() const { return legacyConfigFileFound_; }
     bool needsRepair() const;
     const std::vector<std::string>& configIssues() const {
         return configIssues_;
@@ -74,6 +77,7 @@ public:
     fs::path claudeConfigDir() const;
     fs::path tempDir() const;
     fs::path logFilePath() const;
+    fs::path iconFilePath() const;
     void log(const std::string& level, const std::string& message) const;
 
     std::optional<fs::path> findClaudeExecutable(std::string& error) const;
@@ -121,6 +125,7 @@ private:
     bool backupAttempted_ = false;
     bool canRepair_ = false;
     bool claudePathConfigured_ = false;
+    bool legacyConfigFileFound_ = false;
 };
 
 }  // namespace claudex

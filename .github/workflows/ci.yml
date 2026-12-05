@@ -43,3 +43,43 @@ jobs:
 
       - name: Test
         run: ctest --test-dir build --output-on-failure -C Release
+
+      - name: Verify macOS bundle and branding
+        if: runner.os == 'macOS'
+        run: |
+          test -x build/ClaudeX.app/Contents/MacOS/ClaudeX
+          test -x build/ClaudeX.app/Contents/MacOS/ClaudeX-bin
+          test -f build/ClaudeX.app/Contents/Resources/ClaudeX.icns
+          plutil -lint build/ClaudeX.app/Contents/Info.plist
+          build/ClaudeX --brand --icon resources/claudex-icon.png \
+            --output build/Branded.app
+          test -x build/Branded.app/Contents/MacOS/ClaudeX
+          test -x build/Branded.app/Contents/MacOS/ClaudeX-bin
+          test -f build/Branded.app/Contents/Resources/ClaudeX.icns
+
+      - name: Verify Windows icon and branding
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          Add-Type -AssemblyName System.Drawing
+          $source = Join-Path $PWD 'build/Release/ClaudeX.exe'
+          $icon = [System.Drawing.Icon]::ExtractAssociatedIcon($source)
+          if ($null -eq $icon) { throw 'ClaudeX.exe has no icon' }
+          & $source --brand --icon resources/claudex-icon.png `
+            --output (Join-Path $PWD 'build/Release/Branded.exe')
+          if ($LASTEXITCODE -ne 0) { throw '--brand failed' }
+          $branded = [System.Drawing.Icon]::ExtractAssociatedIcon(
+            (Join-Path $PWD 'build/Release/Branded.exe'))
+          if ($null -eq $branded) { throw 'branded exe has no icon' }
+
+      - name: Verify Linux assets and branding
+        if: runner.os == 'Linux'
+        run: |
+          test -f build/claudex-icon.png
+          build/ClaudeX --brand --icon resources/claudex-icon.png \
+            --output build/Branded.AppDir
+          test -f build/Branded.AppDir/ClaudeX.desktop
+          grep -q '^Terminal=true$' build/Branded.AppDir/ClaudeX.desktop
+          if command -v desktop-file-validate >/dev/null; then
+            desktop-file-validate build/Branded.AppDir/ClaudeX.desktop
+          fi

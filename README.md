@@ -46,6 +46,9 @@ platform automatically.
   markup controls colors; custom project actions, key bindings, status
   messages, borders, and separators are all theme fields. You can even rebuild
   the main screen as a Claude Code-style welcome page.
+- **Replaceable application icon**: choose an icon with `--icon`,
+  `CLAUDEX_ICON`, or the config `iconFile` field; `--brand` produces a new
+  executable, `.app`, or AppImage. No longer tied to the Claude icon.
 - **Keyboard-first**: every action has a rebindable key, and the mouse works
   everywhere too. Add, edit, remove, and launch without leaving the terminal.
 
@@ -66,7 +69,9 @@ Download the archive for your platform from the
 Extract the archive and run `ClaudeX.exe` (`ClaudeX` on macOS/Linux). The
 executable is self-contained; no installer is required. The Windows build links
 the C/C++ runtime statically, so it does not need the Visual C++
-Redistributable.
+Redistributable. macOS archives also contain `ClaudeX.app`; double-clicking it
+opens Terminal and runs the launcher. Linux releases also include an
+`.AppImage`; the bare binary remains available.
 
 ### One-step portable setup
 

@@ -43,6 +43,9 @@
   （`hbox`/`vbox`/`box`）自由组合，内联与整行 markup 控制颜色；自定义
   项目动作、按键绑定、状态消息、边框和分隔线全都是主题字段。甚至可以把
   主界面重建成 Claude Code 风格的欢迎页。
+- **可更换的应用图标**：用 `--icon`、`CLAUDEX_ICON` 或配置里的 `iconFile`
+  选择图标；`--brand` 可生成新的 exe、`.app` 或 AppImage。不再只能使用
+  Claude 图标。
 - **键盘优先**：每个动作都有可重新绑定的按键，鼠标同样可用。添加、编辑、
   删除和启动都可以不离开终端完成。
 
@@ -62,7 +65,8 @@
 
 解压后运行 `ClaudeX.exe`（macOS/Linux 上为 `ClaudeX`）。可执行文件是自包含的，
 不需要安装程序。Windows 构建会静态链接 C/C++ 运行时，因此不需要安装
-Visual C++ Redistributable。
+Visual C++ Redistributable。macOS 压缩包还包含 `ClaudeX.app`，双击会打开
+终端并启动启动器；Linux 发布还附带 `.AppImage`，裸二进制仍然保留。
 
 ### 一步式便携安装
 
