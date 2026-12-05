@@ -179,8 +179,8 @@ TEST_CASE("icon/recognizes a macOS bundle layout") {
     fs::path resources;
     CHECK(macBundleResourcesDir(
         "/Applications/ClaudeX.app/Contents/MacOS/ClaudeX", resources));
-    CHECK_EQ(pathToUtf8(resources),
-             "/Applications/ClaudeX.app/Contents/Resources");
+    CHECK(pathsEqual(resources,
+                     "/Applications/ClaudeX.app/Contents/Resources"));
 
     CHECK_FALSE(macBundleResourcesDir("/usr/local/bin/ClaudeX", resources));
     CHECK_FALSE(macBundleResourcesDir(
