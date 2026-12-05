@@ -327,7 +327,7 @@ bool patchExecutableIcon(const fs::path& sourceExe, const fs::path& iconFile,
     }
 
     if (ok) {
-        const std::vector<std::uint8_t> group = buildIconGroup(entries);
+        std::vector<std::uint8_t> group = buildIconGroup(entries);
         if (UpdateResourceW(
                 update, kGroupIconResourceType,
                 MAKEINTRESOURCEW(1),
